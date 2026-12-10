@@ -1,0 +1,62 @@
+rules_version = '2';
+
+// Firebase Storage Security Rules for CuriousPsychTy Studio
+// Consistent with firestore.rules ownership logic:
+// - Global default-deny
+// - Verified authenticated owner only (request.auth.uid == userId && email_verified == true)
+// - Bounded file sizes (<= 50 MiB) and safe owner metadata pinning
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Global default-deny safety net
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isVerifiedOwner(userId) {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.uid == userId
+        && userId.size() >= 1
+        && userId.size() <= 128
+        && userId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAllowedMediaType() {
+      return request.resource.contentType == null
+        || request.resource.contentType.matches('image/.*')
+        || request.resource.contentType.matches('video/.*')
+        || request.resource.contentType.matches('audio/.*')
+        || request.resource.contentType.matches('text/.*')
+        || request.resource.contentType == 'application/pdf'
+        || request.resource.contentType == 'application/json'
+        || request.resource.contentType == 'application/octet-stream'
+        || request.resource.contentType.matches('application/vnd\\.openxmlformats-officedocument\\..*')
+        || request.resource.contentType == 'application/msword';
+    }
+
+    // Per-user private media library & uploaded references
+    match /users/{userId}/media/{fileName} {
+      allow read: if isVerifiedOwner(userId);
+
+      allow create: if isVerifiedOwner(userId)
+        && fileName.size() >= 1
+        && fileName.size() <= 220
+        && request.resource.size > 0
+        && request.resource.size <= 50 * 1024 * 1024
+        && isAllowedMediaType()
+        && request.resource.metadata != null
+        && request.resource.metadata.ownerId == request.auth.uid;
+
+      allow update: if isVerifiedOwner(userId)
+        && fileName.size() >= 1
+        && fileName.size() <= 220
+        && request.resource.size > 0
+        && request.resource.size <= 50 * 1024 * 1024
+        && isAllowedMediaType()
+        && resource.metadata.ownerId == request.auth.uid
+        && request.resource.metadata.ownerId == resource.metadata.ownerId;
+
+      allow delete: if isVerifiedOwner(userId);
+    }
+  }
+}

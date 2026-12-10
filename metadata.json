@@ -1,0 +1,8 @@
+{
+  "name": "Remix Personal AI Studio",
+  "description": "Minimalist personal creative workspace for CuriousPsychty — AI assistance, reference library, projects, script lab, storyboard studio, thumbnail lab, and YouTube analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

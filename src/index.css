@@ -1,0 +1,201 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    background-color: #050505;
+    color: #ffffff;
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  /* Subtle dark monochrome scrollbars */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #050505;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.16);
+    border-radius: 3px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.28);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.ai-markdown-body .katex-display {
+  margin: 0.75rem 0;
+  padding: 0.5rem 0.75rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ai-markdown-body .katex {
+  font-size: 1.02em;
+  color: #ffffff;
+}
+
+.ai-markdown-body pre code {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  font-size: inherit;
+  border-radius: 0;
+  white-space: pre;
+  display: block;
+  color: inherit;
+}
+
+.ai-ol-badges {
+  list-style: none;
+  padding-left: 0;
+  counter-reset: ai-step;
+}
+
+.ai-ol-badges > li {
+  counter-increment: ai-step;
+  position: relative;
+  padding-left: 2.35rem;
+  min-height: 1.75rem;
+}
+
+.ai-ol-badges > li::before {
+  content: counter(ai-step);
+  position: absolute;
+  left: 0;
+  top: 0.1rem;
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 9999px;
+  background: #232328;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #f4f4f5;
+  font-size: 0.78rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-ol-badges ol {
+  list-style: decimal;
+  padding-left: 1.25rem;
+  counter-reset: none;
+}
+
+.ai-ol-badges ol > li {
+  padding-left: 0.25rem;
+  min-height: 0;
+}
+
+.ai-ol-badges ol > li::before {
+  content: none;
+}
+
+/* Monochrome syntax highlighting for rehype-highlight fenced code blocks */
+.ai-markdown-body .hljs {
+  color: #e4e4e7;
+  background: transparent;
+}
+
+.ai-markdown-body .hljs-comment,
+.ai-markdown-body .hljs-quote,
+.ai-markdown-body .hljs-meta {
+  color: #71717a;
+  font-style: italic;
+}
+
+.ai-markdown-body .hljs-keyword,
+.ai-markdown-body .hljs-selector-tag,
+.ai-markdown-body .hljs-literal,
+.ai-markdown-body .hljs-section,
+.ai-markdown-body .hljs-tag,
+.ai-markdown-body .hljs-built_in {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.ai-markdown-body .hljs-title,
+.ai-markdown-body .hljs-title\.function_,
+.ai-markdown-body .hljs-title\.class_,
+.ai-markdown-body .hljs-type,
+.ai-markdown-body .hljs-class .hljs-title,
+.ai-markdown-body .hljs-attr,
+.ai-markdown-body .hljs-attribute,
+.ai-markdown-body .hljs-name {
+  color: #fafafa;
+  font-weight: 500;
+}
+
+.ai-markdown-body .hljs-string,
+.ai-markdown-body .hljs-regexp,
+.ai-markdown-body .hljs-symbol,
+.ai-markdown-body .hljs-bullet,
+.ai-markdown-body .hljs-template-tag,
+.ai-markdown-body .hljs-template-variable {
+  color: #d4d4d8;
+}
+
+.ai-markdown-body .hljs-number,
+.ai-markdown-body .hljs-variable,
+.ai-markdown-body .hljs-params,
+.ai-markdown-body .hljs-property {
+  color: #e4e4e7;
+}
+
+.ai-markdown-body .hljs-operator,
+.ai-markdown-body .hljs-punctuation {
+  color: #a1a1aa;
+}
+
+.ai-markdown-body .hljs-addition {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.ai-markdown-body .hljs-deletion {
+  color: #a1a1aa;
+  text-decoration: line-through;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.ai-markdown-body .hljs-emphasis {
+  font-style: italic;
+}
+
+.ai-markdown-body .hljs-strong {
+  font-weight: 700;
+}

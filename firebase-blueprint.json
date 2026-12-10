@@ -1,0 +1,216 @@
+{
+  "entities": {
+    "UserWorkspaceProfile": {
+      "title": "UserWorkspaceProfile",
+      "description": "Private root document storing the authenticated user's profile, Studio settings, UI state, and cross-device sync revision metadata.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID owning this workspace."
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 320,
+          "description": "Verified account email address (private PII, owner-read only)."
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "User display name."
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 2048,
+          "description": "User profile avatar URL."
+        },
+        "workspaceVersion": {
+          "type": "integer",
+          "description": "Schema version of the cloud workspace."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Monotonic sync revision incremented when any subcollection changes."
+        },
+        "lastWriterDeviceId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Device identifier that wrote the latest revision."
+        },
+        "settings": {
+          "type": "object",
+          "description": "UserSettings map for preferences and AI governance."
+        },
+        "uiState": {
+          "type": "object",
+          "description": "Last active navigation section and selected entity IDs."
+        },
+        "migratedAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "ISO timestamp when initial local workspace migration completed."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when workspace was created (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": ["uid", "workspaceVersion", "revision", "lastWriterDeviceId", "settings", "createdAt", "updatedAt"]
+    },
+    "WorkspaceEntityRecord": {
+      "title": "WorkspaceEntityRecord",
+      "description": "Owner-scoped workspace entity document storing a typed native map payload for projects, scripts, revisions, storyboards, thumbnails, references, notes, conversations, analytics snapshots, file asset metadata, or notifications.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Immutable Firebase Auth UID of the owning user."
+        },
+        "entityId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Immutable entity identifier matching the Firestore document ID."
+        },
+        "entityType": {
+          "type": "string",
+          "enum": [
+            "project",
+            "script",
+            "scriptVersion",
+            "storyboardScene",
+            "storyboardVersion",
+            "thumbnailConcept",
+            "reference",
+            "note",
+            "conversation",
+            "youtubeSnapshot",
+            "fileAsset",
+            "notification",
+            "orchestrationRun",
+            "editorSession",
+            "deletedItem"
+          ],
+          "description": "Logical module entity type."
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Human-readable title or summary label."
+        },
+        "projectId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Optional associated project ID."
+        },
+        "archivedAt": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Optional ISO archive timestamp."
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Client ISO timestamp used for offline conflict reconciliation."
+        },
+        "payload": {
+          "type": "object",
+          "description": "Native Firestore map containing the full sanitized entity fields."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when record was first created (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest cloud write."
+        }
+      },
+      "required": ["ownerId", "entityId", "entityType", "title", "clientUpdatedAt", "payload", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserWorkspaceProfile" },
+      "description": "Private per-account workspace profile, settings, UI state, and cross-device sync revision cursor."
+    },
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/WorkspaceEntityRecord" },
+      "description": "User's CuriousPsychTy Studio projects."
+    },
+    "/users/{userId}/scripts/{scriptId}": {
+      "schema": { "$ref": "#/entities/WorkspaceEntityRecord" },
+      "description": "User's Script Lab scripts and drafts."
+    },
+    "/users/{userId}/scriptVersions/{versionId}": {
+      "schema": { "$ref": "#/entities/WorkspaceEntityRecord" },
+      "description": "Saved script revision snapshots."
+    },
+    "/users/{userId}/storyboardScenes/{sceneId}": {
+      "schema": { "$ref": "#/entities/WorkspaceEntityRecord" },
+      "description": "User's Storyboard Studio scenes."
+    },
+    "/users/{userId}/storyboardVersions/{versionId}": {
+      "schema": { "$ref": "#/entities/WorkspaceEntityRecord" },
+      "description": "Saved storyboard version snapshots."
+    },
+    "/users/{userId}/thumbnailConcepts/{thumbnailId}": {
+      "schema": { "$ref": "#/entities/WorkspaceEntityRecord" },
+      "description": "User's Thumbnail Lab projects, overlays, and version metadata."
+    },
+    "/users/{userId}/references/{referenceId}": {
+      "schema": { "$ref": "#/entities/WorkspaceEntityRecord" },
+      "description": "User's Reference Library items, folders, extracted content, and durable file URLs."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/WorkspaceEntityRecord" },
+      "description": "User's quick notes and YouTube video notes."
+    },
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/WorkspaceEntityRecord" },
+      "description": "User's Ryuichi AI and contextual assistant conversation histories."
+    },
+    "/users/{userId}/youtubeSnapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/WorkspaceEntityRecord" },
+      "description": "Saved YouTube Analytics snapshots and summaries."
+    },
+    "/users/{userId}/fileAssets/{assetId}": {
+      "schema": { "$ref": "#/entities/WorkspaceEntityRecord" },
+      "description": "Unified uploaded/generated media metadata index with ownership and SHA-256 hashes."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/WorkspaceEntityRecord" },
+      "description": "User's workspace notifications."
+    },
+    "/users/{userId}/orchestrationRuns/{runId}": {
+      "schema": { "$ref": "#/entities/WorkspaceEntityRecord" },
+      "description": "Multi-step Ryuichi orchestration run history and step outcomes."
+    },
+    "/users/{userId}/editorSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/WorkspaceEntityRecord" },
+      "description": "Redacted, user-scoped President AI Editor conversation history, editing sessions, change summaries, rollback snippets, and agent mode preference."
+    },
+    "/users/{userId}/deletedItems/{deletedId}": {
+      "schema": { "$ref": "#/entities/WorkspaceEntityRecord" },
+      "description": "Soft-deleted workspace entity snapshots retained for accidental deletion recovery."
+    }
+  }
+}

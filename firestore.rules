@@ -1,0 +1,484 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Reusable Hardened Global Helpers
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function hasOwnerProfile(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId))
+        && get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+    }
+
+    function isOptionalBoundedString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    // -------------------------------------------------------------------------
+    // Pillar 2: Validation Blueprints (Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidUserWorkspaceProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'workspaceVersion',
+          'revision',
+          'lastWriterDeviceId',
+          'settings',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'photoURL',
+          'workspaceVersion',
+          'revision',
+          'lastWriterDeviceId',
+          'settings',
+          'uiState',
+          'migratedAt',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isOptionalBoundedString(data, 'email', 320)
+        && isOptionalBoundedString(data, 'displayName', 200)
+        && isOptionalBoundedString(data, 'photoURL', 2048)
+        && data.workspaceVersion is int
+        && data.workspaceVersion >= 1
+        && data.workspaceVersion <= 100
+        && data.revision is int
+        && data.revision >= 0
+        && data.revision <= 1000000000
+        && isValidId(data.lastWriterDeviceId)
+        && data.settings is map
+        && data.settings.size() <= 60
+        && (!('uiState' in data) || (data.uiState is map && data.uiState.size() <= 30))
+        && isOptionalBoundedString(data, 'migratedAt', 64)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceEntityRecord(data, userId, docId, expectedType) {
+      return data.keys().hasAll([
+          'ownerId',
+          'entityId',
+          'entityType',
+          'title',
+          'clientUpdatedAt',
+          'payload',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'entityId',
+          'entityType',
+          'title',
+          'projectId',
+          'archivedAt',
+          'clientUpdatedAt',
+          'payload',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidId(data.entityId)
+        && data.entityId == docId
+        && data.entityType is string
+        && data.entityType == expectedType
+        && data.title is string
+        && data.title.size() <= 300
+        && isOptionalBoundedString(data, 'projectId', 128)
+        && isOptionalBoundedString(data, 'archivedAt', 64)
+        && data.clientUpdatedAt is string
+        && data.clientUpdatedAt.size() >= 1
+        && data.clientUpdatedAt.size() <= 64
+        && data.payload is map
+        && data.payload.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Root User Workspace Profile (Private PII — strict owner-only access)
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserWorkspaceProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserWorkspaceProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Sync revision, settings, UI state, or profile fields
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'email',
+            'displayName',
+            'photoURL',
+            'workspaceVersion',
+            'revision',
+            'lastWriterDeviceId',
+            'settings',
+            'uiState',
+            'migratedAt',
+            'updatedAt'
+          ])
+          // Action 2: Lightweight cross-device revision bump
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'revision',
+            'lastWriterDeviceId',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // -----------------------------------------------------------------------
+      // Subcollection Rules (Master Gate + Type Pinning + Owner Isolation)
+      // -----------------------------------------------------------------------
+      match /projects/{projectId} {
+        allow get: if isValidId(userId) && isValidId(projectId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(projectId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, projectId, 'project')
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasOwnerProfile(userId);
+        allow update: if isValidId(userId) && isValidId(projectId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, projectId, 'project')
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().entityId == existing().entityId
+          && incoming().entityType == existing().entityType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'projectId', 'archivedAt', 'clientUpdatedAt', 'payload', 'updatedAt'])
+          && hasOwnerProfile(userId);
+        allow delete: if isValidId(userId) && isValidId(projectId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /scripts/{scriptId} {
+        allow get: if isValidId(userId) && isValidId(scriptId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(scriptId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, scriptId, 'script')
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasOwnerProfile(userId);
+        allow update: if isValidId(userId) && isValidId(scriptId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, scriptId, 'script')
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().entityId == existing().entityId
+          && incoming().entityType == existing().entityType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'projectId', 'archivedAt', 'clientUpdatedAt', 'payload', 'updatedAt'])
+          && hasOwnerProfile(userId);
+        allow delete: if isValidId(userId) && isValidId(scriptId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /scriptVersions/{versionId} {
+        allow get: if isValidId(userId) && isValidId(versionId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(versionId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, versionId, 'scriptVersion')
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasOwnerProfile(userId);
+        allow update: if isValidId(userId) && isValidId(versionId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, versionId, 'scriptVersion')
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().entityId == existing().entityId
+          && incoming().entityType == existing().entityType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'projectId', 'archivedAt', 'clientUpdatedAt', 'payload', 'updatedAt'])
+          && hasOwnerProfile(userId);
+        allow delete: if isValidId(userId) && isValidId(versionId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /storyboardScenes/{sceneId} {
+        allow get: if isValidId(userId) && isValidId(sceneId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(sceneId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, sceneId, 'storyboardScene')
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasOwnerProfile(userId);
+        allow update: if isValidId(userId) && isValidId(sceneId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, sceneId, 'storyboardScene')
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().entityId == existing().entityId
+          && incoming().entityType == existing().entityType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'projectId', 'archivedAt', 'clientUpdatedAt', 'payload', 'updatedAt'])
+          && hasOwnerProfile(userId);
+        allow delete: if isValidId(userId) && isValidId(sceneId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /storyboardVersions/{versionId} {
+        allow get: if isValidId(userId) && isValidId(versionId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(versionId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, versionId, 'storyboardVersion')
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasOwnerProfile(userId);
+        allow update: if isValidId(userId) && isValidId(versionId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, versionId, 'storyboardVersion')
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().entityId == existing().entityId
+          && incoming().entityType == existing().entityType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'projectId', 'archivedAt', 'clientUpdatedAt', 'payload', 'updatedAt'])
+          && hasOwnerProfile(userId);
+        allow delete: if isValidId(userId) && isValidId(versionId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /thumbnailConcepts/{thumbnailId} {
+        allow get: if isValidId(userId) && isValidId(thumbnailId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(thumbnailId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, thumbnailId, 'thumbnailConcept')
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasOwnerProfile(userId);
+        allow update: if isValidId(userId) && isValidId(thumbnailId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, thumbnailId, 'thumbnailConcept')
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().entityId == existing().entityId
+          && incoming().entityType == existing().entityType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'projectId', 'archivedAt', 'clientUpdatedAt', 'payload', 'updatedAt'])
+          && hasOwnerProfile(userId);
+        allow delete: if isValidId(userId) && isValidId(thumbnailId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /references/{referenceId} {
+        allow get: if isValidId(userId) && isValidId(referenceId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(referenceId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, referenceId, 'reference')
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasOwnerProfile(userId);
+        allow update: if isValidId(userId) && isValidId(referenceId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, referenceId, 'reference')
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().entityId == existing().entityId
+          && incoming().entityType == existing().entityType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'projectId', 'archivedAt', 'clientUpdatedAt', 'payload', 'updatedAt'])
+          && hasOwnerProfile(userId);
+        allow delete: if isValidId(userId) && isValidId(referenceId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /notes/{noteId} {
+        allow get: if isValidId(userId) && isValidId(noteId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(noteId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, noteId, 'note')
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasOwnerProfile(userId);
+        allow update: if isValidId(userId) && isValidId(noteId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, noteId, 'note')
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().entityId == existing().entityId
+          && incoming().entityType == existing().entityType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'projectId', 'archivedAt', 'clientUpdatedAt', 'payload', 'updatedAt'])
+          && hasOwnerProfile(userId);
+        allow delete: if isValidId(userId) && isValidId(noteId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /conversations/{conversationId} {
+        allow get: if isValidId(userId) && isValidId(conversationId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(conversationId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, conversationId, 'conversation')
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasOwnerProfile(userId);
+        allow update: if isValidId(userId) && isValidId(conversationId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, conversationId, 'conversation')
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().entityId == existing().entityId
+          && incoming().entityType == existing().entityType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'projectId', 'archivedAt', 'clientUpdatedAt', 'payload', 'updatedAt'])
+          && hasOwnerProfile(userId);
+        allow delete: if isValidId(userId) && isValidId(conversationId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /youtubeSnapshots/{snapshotId} {
+        allow get: if isValidId(userId) && isValidId(snapshotId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(snapshotId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, snapshotId, 'youtubeSnapshot')
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasOwnerProfile(userId);
+        allow update: if isValidId(userId) && isValidId(snapshotId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, snapshotId, 'youtubeSnapshot')
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().entityId == existing().entityId
+          && incoming().entityType == existing().entityType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'projectId', 'archivedAt', 'clientUpdatedAt', 'payload', 'updatedAt'])
+          && hasOwnerProfile(userId);
+        allow delete: if isValidId(userId) && isValidId(snapshotId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /fileAssets/{assetId} {
+        allow get: if isValidId(userId) && isValidId(assetId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(assetId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, assetId, 'fileAsset')
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasOwnerProfile(userId);
+        allow update: if isValidId(userId) && isValidId(assetId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, assetId, 'fileAsset')
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().entityId == existing().entityId
+          && incoming().entityType == existing().entityType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'projectId', 'archivedAt', 'clientUpdatedAt', 'payload', 'updatedAt'])
+          && hasOwnerProfile(userId);
+        allow delete: if isValidId(userId) && isValidId(assetId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /notifications/{notificationId} {
+        allow get: if isValidId(userId) && isValidId(notificationId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(notificationId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, notificationId, 'notification')
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasOwnerProfile(userId);
+        allow update: if isValidId(userId) && isValidId(notificationId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, notificationId, 'notification')
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().entityId == existing().entityId
+          && incoming().entityType == existing().entityType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'projectId', 'archivedAt', 'clientUpdatedAt', 'payload', 'updatedAt'])
+          && hasOwnerProfile(userId);
+        allow delete: if isValidId(userId) && isValidId(notificationId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /orchestrationRuns/{runId} {
+        allow get: if isValidId(userId) && isValidId(runId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(runId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, runId, 'orchestrationRun')
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasOwnerProfile(userId);
+        allow update: if isValidId(userId) && isValidId(runId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, runId, 'orchestrationRun')
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().entityId == existing().entityId
+          && incoming().entityType == existing().entityType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'projectId', 'archivedAt', 'clientUpdatedAt', 'payload', 'updatedAt'])
+          && hasOwnerProfile(userId);
+        allow delete: if isValidId(userId) && isValidId(runId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /editorSessions/{sessionId} {
+        allow get: if isValidId(userId) && isValidId(sessionId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(sessionId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, sessionId, 'editorSession')
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasOwnerProfile(userId);
+        allow update: if isValidId(userId) && isValidId(sessionId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, sessionId, 'editorSession')
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().entityId == existing().entityId
+          && incoming().entityType == existing().entityType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'projectId', 'archivedAt', 'clientUpdatedAt', 'payload', 'updatedAt'])
+          && hasOwnerProfile(userId);
+        allow delete: if isValidId(userId) && isValidId(sessionId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+
+      match /deletedItems/{deletedId} {
+        allow get: if isValidId(userId) && isValidId(deletedId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow list: if isValidId(userId) && isOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(deletedId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, deletedId, 'deletedItem')
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time
+          && hasOwnerProfile(userId);
+        allow update: if isValidId(userId) && isValidId(deletedId) && isOwner(userId)
+          && isValidWorkspaceEntityRecord(incoming(), userId, deletedId, 'deletedItem')
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().entityId == existing().entityId
+          && incoming().entityType == existing().entityType
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'projectId', 'archivedAt', 'clientUpdatedAt', 'payload', 'updatedAt'])
+          && hasOwnerProfile(userId);
+        allow delete: if isValidId(userId) && isValidId(deletedId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

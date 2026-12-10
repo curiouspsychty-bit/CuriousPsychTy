@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#050505" />
+    <title>Offline — CuriousPsychTy Studio</title>
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        min-height: 100%;
+        background: #050505;
+        color: #ffffff;
+        font-family: -apple-system, BlinkMacSystemFont, "DM Sans", "Segoe UI", Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      main {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+      }
+      .card {
+        width: 100%;
+        max-width: 420px;
+        background: #0b0b0e;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 20px;
+        padding: 28px 24px;
+        text-align: center;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        background: #141418;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: #d4d4d8;
+        margin-bottom: 18px;
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #ffffff;
+        opacity: 0.75;
+      }
+      h1 {
+        margin: 0 0 10px;
+        font-size: 20px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        color: #ffffff;
+      }
+      p {
+        margin: 0 0 18px;
+        font-size: 13px;
+        line-height: 1.6;
+        color: #a1a1aa;
+      }
+      .note {
+        text-align: left;
+        background: #08080a;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        border-radius: 12px;
+        padding: 12px 14px;
+        font-size: 12px;
+        line-height: 1.5;
+        color: #d4d4d8;
+        margin-bottom: 20px;
+      }
+      .note strong {
+        color: #ffffff;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        justify-content: center;
+      }
+      .btn-primary,
+      .btn-secondary {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 40px;
+        padding: 0 18px;
+        border-radius: 999px;
+        font-size: 13px;
+        font-weight: 600;
+        text-decoration: none;
+        cursor: pointer;
+        border: 1px solid transparent;
+      }
+      .btn-primary {
+        background: #ffffff;
+        color: #050505;
+      }
+      .btn-secondary {
+        background: #141418;
+        color: #ffffff;
+        border-color: rgba(255, 255, 255, 0.18);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="card" role="status" aria-live="polite">
+        <div class="badge"><span class="dot" aria-hidden="true"></span>Offline</div>
+        <h1>You are currently offline</h1>
+        <p>
+          This page or online resource isn&apos;t available without an internet connection.
+        </p>
+        <div class="note">
+          <strong>Local workspace is safe.</strong> Saved projects, scripts, drafts, and notes stay
+          stored on your device and sync automatically when you reconnect. Ryuichi AI, Editor
+          President AI, and live YouTube Analytics require internet access.
+        </div>
+        <div class="actions">
+          <button type="button" class="btn-primary" onclick="window.location.reload()">
+            Retry Connection
+          </button>
+          <a class="btn-secondary" href="/">Open Local Studio</a>
+        </div>
+      </section>
+    </main>
+    <script>
+      window.addEventListener('online', function () {
+        window.location.reload();
+      });
+    </script>
+  </body>
+</html>
