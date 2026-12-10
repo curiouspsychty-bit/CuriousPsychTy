@@ -1,0 +1,38 @@
+name: Unzip All
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '*.zip'
+      - '.github/workflows/**'
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          FOUND=0
+          for ZIP_FILE in *.zip; do
+            [ -e "$ZIP_FILE" ] || continue
+            FOUND=1
+            mkdir -p _extracted
+            unzip -o "$ZIP_FILE" -d _extracted
+            rm -f "$ZIP_FILE"
+            COUNT=$(ls -1 _extracted | wc -l)
+            SUB=$(ls -1 _extracted | head -n 1)
+            if [ "$COUNT" -eq 1 ] && [ -d "_extracted/$SUB" ] && { [ -f "_extracted/$SUB/package.json" ] || [ -d "_extracted/$SUB/src" ] || [ -d "_extracted/$SUB/public" ] || [ -d "_extracted/$SUB/server" ]; }; then
+              cp -a "_extracted/$SUB/." .
+            else
+              cp -a _extracted/. .
+            fi
+            rm -rf _extracted
+          done
+          if [ "$FOUND" -eq 1 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add -A
+            git commit -m "Extract app files" || true
+            git push
+          fi
